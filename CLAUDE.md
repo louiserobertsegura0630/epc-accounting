@@ -110,6 +110,10 @@ The Sales tab in Reports has two views, switched by the **Overview / Sales analy
 
 `EPCQuota` in `assets/app.js` shows a warning bar on every page when Firestore refuses reads with a quota error (on the Blaze plan this should no longer happen; reads beyond the free 50,000 a day are billed instead, and `EPCReads` warns about them), with the reset time (midnight US Pacific, about 4 PM Philippine time). The hit is saved in `localStorage` (`epc_quota_hit`) until the reset, so the bar shows again on each page load without spending a read; a load that works again clears it. New code that catches a Firestore load error must pass it to `EPCQuota.report(err)`. The Purchases cards mark their totals "Only the N loaded rows" when the full-range totals could not be fetched.
 
+## Expenses: Change Account (bulk reclassify)
+
+Tick rows on the Expenses page and **Change Account** appears beside Delete Selected: it moves the ticked records to an account chosen from the Chart of Accounts (`reclassifySelectedExpenses` in `pages/expenses.js`, batched `set` of `category` only, stamped with `epcStamp`, by each record's real document id). Use it to fix records filed under a misspelled or blank account, which the Chart of Accounts delete-and-move flow cannot reach because it matches account names exactly.
+
 ## Rule: adding a field means wiring it everywhere
 
 When a field is added to any form, wire it through end to end in the same change, without being asked:

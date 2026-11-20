@@ -393,6 +393,10 @@ function syncExpenseSelectionUI() {
 
   const delBtn = document.getElementById('btn-delete-selected-exp');
   if (delBtn) delBtn.style.display = selCount ? '' : 'none';
+  const reBtn = document.getElementById('btn-reclass-selected-exp');
+  if (reBtn) reBtn.style.display = selCount ? '' : 'none';
+  const reCount = document.getElementById('exp-reclass-count');
+  if (reCount) reCount.textContent = selCount;
 
   const selectAll = document.getElementById('exp-select-all');
   if (selectAll) {
@@ -406,6 +410,59 @@ function toggleSelectAllExpenses(e) {
   if (e.target.checked) ids.forEach(id => expSelected.add(id));
   else ids.forEach(id => expSelected.delete(id));
   renderTable();
+}
+
+// Reclassify: move the selected (visible) records to another account. Writes
+// only the account, stamped, by each record's real document id, so every other
+// browser picks the change up on its next Generate Report.
+async function reclassifySelectedExpenses() {
+  const idSet = new Set(getFilteredExpenseRows().map(r => String(r.id)).filter(id => expSelected.has(id)));
+  if (!idSet.size) return;
+  const names = expenseAccountNames();
+  const el = document.createElement('div');
+  el.className = 'confirm-dialog';
+  el.innerHTML = `<div class="confirm-card">
+    <h3>Change Account</h3>
+    <p>Move <strong>${idSet.size}</strong> selected expense${idSet.size === 1 ? '' : 's'} to:</p>
+    <select class="form-select" id="_reclass-target" style="width:100%;margin-bottom:18px">
+      ${names.map(n => `<option value="${expEsc(n)}">${expEsc(n)}</option>`).join('')}
+    </select>
+    <div class="confirm-buttons">
+      <button class="btn btn-outline-gray btn-sm" id="_rc">Cancel</button>
+      <button class="btn btn-primary btn-sm" id="_ro">Move</button>
+    </div></div>`;
+  document.body.appendChild(el);
+  const close = () => el.remove();
+  el.querySelector('#_rc').onclick = close;
+  el.addEventListener('click', e => { if (e.target === el) close(); });
+  el.querySelector('#_ro').onclick = async () => {
+    const target = el.querySelector('#_reclass-target').value;
+    close();
+    if (!target) return;
+    const btn = document.getElementById('btn-reclass-selected-exp');
+    if (btn) btn.disabled = true;
+    try {
+      const rows = DB.get('expenses').filter(e => idSet.has(String(e.id)));
+      const db = getFirestoreDB();
+      if (db) {
+        for (let i = 0; i < rows.length; i += 400) {
+          const batch = db.batch();
+          rows.slice(i, i + 400).forEach(r =>
+            batch.set(db.collection('expenses').doc(String(r._firestoreId || r.id)), epcStamp({ category: target }), { merge: true }));
+          await batch.commit();
+        }
+      }
+      DB.set('expenses', DB.get('expenses').map(e => idSet.has(String(e.id)) ? { ...e, category: target } : e));
+      expSelected.clear();
+      renderExpenseHeader(); renderTable(); renderSummary();
+      logAudit('Edit', 'Expense', `Moved ${rows.length} expenses to account "${target}"`);
+    } catch (error) {
+      console.error('Failed to reclassify selected expenses:', error);
+      alert('Could not change the account of the selected expenses. Please try again.');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
 }
 
 async function deleteSelectedExpenses() {
@@ -588,6 +645,7 @@ document.getElementById('filter-class').addEventListener('change', renderTable);
 document.getElementById('search-exp').addEventListener('input', renderTable);
 document.getElementById('btn-clear-exp-filters').addEventListener('click', clearExpenseFilters);
 document.getElementById('btn-delete-selected-exp').addEventListener('click', deleteSelectedExpenses);
+document.getElementById('btn-reclass-selected-exp').addEventListener('click', reclassifySelectedExpenses);
 document.getElementById('exp-tbody').addEventListener('change', (e) => {
   const selId = e.target.closest('[data-select]')?.dataset.select;
   if (!selId) return;
