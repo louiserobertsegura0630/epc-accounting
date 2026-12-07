@@ -137,6 +137,7 @@ function resetForm() {
   document.getElementById('f-exp-name').value = '';
   document.getElementById('f-exp-date').value = todayISO();
   document.getElementById('f-exp-si-number').value = '';
+  document.getElementById('f-exp-business').value = '';
   document.getElementById('f-exp-amount').value = '';
   document.getElementById('f-exp-net-amount').value = '';
   document.getElementById('f-exp-vat').value = '';
@@ -186,6 +187,8 @@ const EXPENSE_COLUMNS = [
     render: row => `<strong>${expEsc(row.name)}</strong>` },
   { key:'salesInvoiceNumber', label:'SI No.', type:'text', className:'col-si',
     render: row => `<span class="mono">${expEsc(row.salesInvoiceNumber || '—')}</span>` },
+  { key:'businessName', label:'Business Name', type:'text', className:'col-business',
+    render: row => expEsc(row.businessName || '—') },
   { key:'category', label:'Account', type:'dropdown', className:'col-category',
     options: () => [...new Set([...expenseAccountNames(), ...DB.get('expenses').map(row => row.category).filter(Boolean)])].sort() },
   { key:'description', label:'Description', type:'text', className:'col-description',
@@ -339,7 +342,7 @@ function getFilteredExpenseRows() {
   let rows = DB.get('expenses').slice();
   if (classFilter) rows = rows.filter(e => e.classification === classFilter);
   if (query) {
-    rows = rows.filter(e => [e.name, e.salesInvoiceNumber, e.category, e.description, e.classification, expenseIsDeductible(e) ? 'Deductible' : 'Non-deductible']
+    rows = rows.filter(e => [e.name, e.salesInvoiceNumber, e.businessName, e.category, e.description, e.classification, expenseIsDeductible(e) ? 'Deductible' : 'Non-deductible']
       .some(value => String(value || '').toLowerCase().includes(query)));
   }
   rows = rows.filter(expensePassesColumnFilters);
@@ -363,7 +366,7 @@ function renderTable() {
   const rows = getFilteredExpenseRows();
   const tbody = document.getElementById('exp-tbody');
   if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="12"><div class="empty-state"><div class="empty-icon">💳</div><p>No expenses recorded yet.</p></div></td></tr>';
+    tbody.innerHTML = '<tr><td colspan="13"><div class="empty-state"><div class="empty-icon">💳</div><p>No expenses recorded yet.</p></div></td></tr>';
     syncExpenseSelectionUI();
     return;
   }
@@ -393,6 +396,10 @@ function syncExpenseSelectionUI() {
 
   const delBtn = document.getElementById('btn-delete-selected-exp');
   if (delBtn) delBtn.style.display = selCount ? '' : 'none';
+  const reBtn = document.getElementById('btn-reclass-selected-exp');
+  if (reBtn) reBtn.style.display = selCount ? '' : 'none';
+  const reCount = document.getElementById('exp-reclass-count');
+  if (reCount) reCount.textContent = selCount;
 
   const selectAll = document.getElementById('exp-select-all');
   if (selectAll) {
@@ -406,6 +413,59 @@ function toggleSelectAllExpenses(e) {
   if (e.target.checked) ids.forEach(id => expSelected.add(id));
   else ids.forEach(id => expSelected.delete(id));
   renderTable();
+}
+
+// Reclassify: move the selected (visible) records to another account. Writes
+// only the account, stamped, by each record's real document id, so every other
+// browser picks the change up on its next Generate Report.
+async function reclassifySelectedExpenses() {
+  const idSet = new Set(getFilteredExpenseRows().map(r => String(r.id)).filter(id => expSelected.has(id)));
+  if (!idSet.size) return;
+  const names = expenseAccountNames();
+  const el = document.createElement('div');
+  el.className = 'confirm-dialog';
+  el.innerHTML = `<div class="confirm-card">
+    <h3>Change Account</h3>
+    <p>Move <strong>${idSet.size}</strong> selected expense${idSet.size === 1 ? '' : 's'} to:</p>
+    <select class="form-select" id="_reclass-target" style="width:100%;margin-bottom:18px">
+      ${names.map(n => `<option value="${expEsc(n)}">${expEsc(n)}</option>`).join('')}
+    </select>
+    <div class="confirm-buttons">
+      <button class="btn btn-outline-gray btn-sm" id="_rc">Cancel</button>
+      <button class="btn btn-primary btn-sm" id="_ro">Move</button>
+    </div></div>`;
+  document.body.appendChild(el);
+  const close = () => el.remove();
+  el.querySelector('#_rc').onclick = close;
+  el.addEventListener('click', e => { if (e.target === el) close(); });
+  el.querySelector('#_ro').onclick = async () => {
+    const target = el.querySelector('#_reclass-target').value;
+    close();
+    if (!target) return;
+    const btn = document.getElementById('btn-reclass-selected-exp');
+    if (btn) btn.disabled = true;
+    try {
+      const rows = DB.get('expenses').filter(e => idSet.has(String(e.id)));
+      const db = getFirestoreDB();
+      if (db) {
+        for (let i = 0; i < rows.length; i += 400) {
+          const batch = db.batch();
+          rows.slice(i, i + 400).forEach(r =>
+            batch.set(db.collection('expenses').doc(String(r._firestoreId || r.id)), epcStamp({ category: target }), { merge: true }));
+          await batch.commit();
+        }
+      }
+      DB.set('expenses', DB.get('expenses').map(e => idSet.has(String(e.id)) ? { ...e, category: target } : e));
+      expSelected.clear();
+      renderExpenseHeader(); renderTable(); renderSummary();
+      logAudit('Edit', 'Expense', `Moved ${rows.length} expenses to account "${target}"`);
+    } catch (error) {
+      console.error('Failed to reclassify selected expenses:', error);
+      alert('Could not change the account of the selected expenses. Please try again.');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
 }
 
 async function deleteSelectedExpenses() {
@@ -468,6 +528,7 @@ function exportExpensesCSV() {
     { label:'Date', value: row => csvDate(row.date) },
     { label:'Name', value:'name' },
     { label:'Sales Invoice No.', value:'salesInvoiceNumber' },
+    { label:'Business Name', value:'businessName' },
     { label:'Account', value:'category' },
     { label:'Description', value:'description' },
     { label:'Classification', value:'classification' },
@@ -500,6 +561,7 @@ async function saveExpense() {
     name,
     date,
     salesInvoiceNumber:document.getElementById('f-exp-si-number').value.trim(),
+    businessName:document.getElementById('f-exp-business').value.trim(),
     category:cat,
     description:document.getElementById('f-exp-desc').value,
     classification:cls,
@@ -546,6 +608,7 @@ function editExp(id) {
   document.getElementById('f-exp-name').value   = e.name;
   document.getElementById('f-exp-date').value   = e.date;
   document.getElementById('f-exp-si-number').value = e.salesInvoiceNumber || '';
+  document.getElementById('f-exp-business').value = e.businessName || '';
   document.getElementById('f-exp-amount').value = formatNum(expenseGrossAmount(e));
   document.getElementById('f-exp-net-amount').value = formatNum(expenseNetAmount(e));
   document.getElementById('f-exp-vat').value = formatNum(expenseVATAmount(e));
@@ -588,6 +651,7 @@ document.getElementById('filter-class').addEventListener('change', renderTable);
 document.getElementById('search-exp').addEventListener('input', renderTable);
 document.getElementById('btn-clear-exp-filters').addEventListener('click', clearExpenseFilters);
 document.getElementById('btn-delete-selected-exp').addEventListener('click', deleteSelectedExpenses);
+document.getElementById('btn-reclass-selected-exp').addEventListener('click', reclassifySelectedExpenses);
 document.getElementById('exp-tbody').addEventListener('change', (e) => {
   const selId = e.target.closest('[data-select]')?.dataset.select;
   if (!selId) return;

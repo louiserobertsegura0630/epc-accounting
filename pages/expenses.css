@@ -1,5 +1,5 @@
 .expenses-table {
-  min-width: 1280px;
+  min-width: 1440px;
   table-layout: fixed;
 }
 
@@ -67,6 +67,12 @@
 .expenses-table .col-si {
   width: 110px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.expenses-table .col-business {
+  width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
 }

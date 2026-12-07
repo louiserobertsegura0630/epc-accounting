@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Expenses - EPC Commercial Corporation</title>
   <link rel="stylesheet" href="../assets/style.css?v=20261120-popup">
-  <link rel="stylesheet" href="expenses.css?v=20261019-si-number">
+  <link rel="stylesheet" href="expenses.css?v=20261207-business">
 </head>
 <body>
 <div id="sidebar-container"></div>
@@ -52,13 +52,16 @@
     <div class="table-container">
       <div class="table-toolbar">
         <span class="table-toolbar-title">Expense Records</span>
-        <input type="text" class="search-input" id="search-exp" placeholder="Search name, account, description…">
+        <input type="text" class="search-input" id="search-exp" placeholder="Search name, business, account, description…">
         <select class="form-select" id="filter-class" style="width:auto">
           <option value="">All</option>
           <option value="Business">Business</option>
           <option value="Personal">Personal</option>
         </select>
         <button class="btn btn-outline-gray btn-sm" id="btn-clear-exp-filters" type="button">Clear Filters</button>
+        <button class="btn btn-outline-gray btn-sm" id="btn-reclass-selected-exp" type="button" style="display:none" title="Move the selected records to another account (reclassify).">
+          Change Account (<span id="exp-reclass-count">0</span>)
+        </button>
         <button class="btn btn-danger btn-sm" id="btn-delete-selected-exp" type="button" style="display:none">
           Delete Selected (<span id="exp-selected-count">0</span>)
         </button>
@@ -99,6 +102,10 @@
         <div class="form-group">
           <label class="form-label">Sales Invoice No.</label>
           <input type="text" class="form-input" id="f-exp-si-number" placeholder="e.g. 004512" autocomplete="off">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Business Name</label>
+          <input type="text" class="form-input" id="f-exp-business" placeholder="e.g. Meralco" autocomplete="off">
         </div>
       </div>
 
@@ -171,6 +178,6 @@
 <script src="../assets/reads.js?v=20261120-notices"></script>
 
 <script src="../assets/app.js?v=20261120-notices"></script>
-<script src="expenses.js?v=20261120-reads"></script>
+<script src="expenses.js?v=20261207-business"></script>
 </body>
 </html>
